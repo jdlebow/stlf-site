@@ -98,14 +98,16 @@ add_action('template_redirect', function () {
     if ($path === 'stlf-lead' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $ajax = !empty($_SERVER['HTTP_X_STLF_AJAX']);
         $ip = md5($_SERVER['REMOTE_ADDR'] ?? ''); $rk = 'stlf_rl_' . $ip; $cnt = (int)get_transient($rk);
-        if (!empty($_POST['website']) || $cnt >= 5) { if ($ajax) { header('Content-Type: application/json'); echo '{"ok":true}'; exit; } wp_safe_redirect(home_url('/')); exit; }
+        if (!empty($_POST['website']) || $cnt >= 5) { if ($ajax) { status_header(200); header('Content-Type: application/json'); echo '{"ok":true}'; exit; } wp_safe_redirect(home_url('/')); exit; }
         set_transient($rk, $cnt + 1, 600);
         $f = function ($k) { return sanitize_text_field(wp_unslash($_POST[$k] ?? '')); };
         $to = get_option('stlf_lead_email', '') ?: get_option('admin_email');
         $src = $f('source'); $vehicle = $f('vehicle'); $cond = strtolower($f('cond')) === 'new' ? 'new' : 'used';
         $adf = '<?xml version="1.0"?><?adf version="1.0"?><adf><prospect><requestdate>' . gmdate('c') . '</requestdate>' . ($vehicle ? '<vehicle interest="buy" status="' . $cond . '"><comments>' . esc_html($vehicle) . '</comments></vehicle>' : '') . '<customer><contact><name part="first">' . esc_html($f('first')) . '</name><name part="last">' . esc_html($f('last')) . '</name><email>' . esc_html($f('email')) . '</email><phone>' . esc_html($f('phone')) . '</phone></contact><comments>' . esc_html(trim($src . ' | ' . $f('msg') . ' | ' . $f('trade') . ' ' . $f('miles'))) . '</comments></customer><vendor><vendorname>St. Louis Ford</vendorname></vendor><provider><name>stlouisford.com</name></provider></prospect></adf>';
-        wp_mail($to, 'Web lead: ' . $src . ' ' . $f('first') . ' ' . $f('last'), $adf, ['Content-Type: text/plain; charset=UTF-8']);
-        if ($ajax) { header('Content-Type: application/json'); echo '{"ok":true}'; exit; }
+        $hd = ['Content-Type: text/plain; charset=UTF-8']; $adm = get_option('admin_email'); if ($adm && strcasecmp($adm, $to) !== 0) $hd[] = 'Bcc: ' . $adm;
+        $sent = wp_mail($to, 'Web lead: ' . $src . ' ' . $f('first') . ' ' . $f('last'), $adf, $hd);
+        if (!$sent) error_log('STLF lead email failed for ' . $src);
+        if ($ajax) { status_header(200); header('Content-Type: application/json'); echo '{"ok":true}'; exit; }
         header('Content-Type: text/html; charset=utf-8');
         status_header(200); echo stlf_head('Thank you | St. Louis Ford', 'We received your request.', '<meta name="robots" content="noindex">') . stlf_hdr() . '<div class="wrap"><h1 style="font-size:46px">Thank you</h1><p class="mut" style="font-size:18px">We got your request and will be in touch. Need us sooner? Call ' . STLF_PHONE . '.</p><a class="btn y" style="max-width:260px" href="/new-ford-vehicles/">Keep shopping</a></div>' . stlf_ft(); exit;
     }
