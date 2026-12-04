@@ -2,7 +2,7 @@
 /**
  * Plugin Name: St. Louis Ford Inventory
  * Description: Builds the new and used inventory pages, vehicle pages and schema from a daily inventory file. Hides prices when the file is stale.
- * Version: 0.5.20
+ * Version: 0.5.21
  */
 if (!defined('ABSPATH')) exit;
 
@@ -110,7 +110,7 @@ function stlf_conv($x) {
         'ext' => trim($x['i'] ?? '') ?: 'Not listed', 'int' => trim($x['e'] ?? '') ?: 'Not listed',
         'used' => $used, 'mi' => intval($x['mi'] ?? 0), 'p' => $p, 'price' => $p['Sale Price'],
         'dt' => $x['dt'] ?? '', 'tm' => $x['tm'] ?? '', 'en' => $x['en'] ?? '', 'fu' => $x['fu'] ?? '',
-        'mc' => $x['mc'] ?? '', 'mh' => $x['mh'] ?? '', 'ty' => $x['ty'] ?? '', 'ph' => $x['ph'] ?? [],
+        'mc' => $x['mc'] ?? '', 'mh' => $x['mh'] ?? '', 'ty' => $x['ty'] ?? '', 'ph' => array_values(array_filter((array)($x['ph'] ?? []), function ($id) { return (string)$id !== '260543245'; })),
     ];
 }
 function stlf_clean($s) { return html_entity_decode(html_entity_decode((string)$s, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8'); }
