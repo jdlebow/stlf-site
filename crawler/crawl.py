@@ -63,30 +63,37 @@ def parse_cards(html):
 
 def list_vins_once(path):
     """One pass over every list page. Returns ({vin: location}, advertised total or None).
-    A page that comes back empty or already seen is fetched again, slowly, until the cards
-    seen cover the count the site advertises, so a throttled page is not read as the end."""
+    The dealer site sometimes serves a broken page for one page number (no cards, no count)
+    while later pages are fine, so a bad page is retried briefly and then skipped, and the pass
+    only stops once the cards seen cover the advertised count (or pages run out for good)."""
     found, total = {}, None
+    bad_run = 0
     for n in range(1, MAX_PAGES + 1):
         url = '%s%ssrp-page-%d/' % (BASE, path, n)
-        page = {}
-        for tryn in range(5):
+        page, ok = {}, False
+        for tryn in range(3):
             html = get(url)
-            if total is None:
-                m = re.search(r'([\d,]+)\s+Vehicles\s+Found', html, re.I)
-                if m:
-                    total = int(m.group(1).replace(',', ''))
+            m = re.search(r'([\d,]+)\s+Vehicles\s+Found', html, re.I)
+            if m and total is None:
+                total = int(m.group(1).replace(',', ''))
             page = parse_cards(html)
-            fresh = [v for v in page if v not in found]
-            if fresh:
+            if page and [v for v in page if v not in found]:
+                ok = True
                 break
-            if total and len(found) >= 0.95 * total:
-                break
-            print('page %d of %s gave %d cards, %d new, %d bytes (try %d): %s' % (
-                n, path, len(page), len(fresh), len(html), tryn + 1, re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', html))[:160]))
-            time.sleep(15 * (tryn + 1))
-        if not [v for v in page if v not in found]:
+            if not m and not page:
+                print('page %d of %s is a broken page (%d bytes), try %d' % (n, path, len(html), tryn + 1))
+            time.sleep(5 * (tryn + 1))
+        if ok:
+            found.update(page)
+            bad_run = 0
+        else:
+            bad_run += 1
+        if total and len(found) >= total:
             break
-        found.update(page)
+        if total and len(found) >= 0.95 * total and bad_run >= 2:
+            break
+        if bad_run >= 4:
+            break
         time.sleep(1.0)
     return found, total
 

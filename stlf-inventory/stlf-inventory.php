@@ -2,7 +2,7 @@
 /**
  * Plugin Name: St. Louis Ford Inventory
  * Description: Builds the new and used inventory pages, vehicle pages and schema from a daily inventory file. Hides prices when the file is stale.
- * Version: 0.5.18
+ * Version: 0.5.19
  */
 if (!defined('ABSPATH')) exit;
 
@@ -180,7 +180,7 @@ function stlf_hdr() {
     return '<div class="hd"><a class="logo" href="/"><img src="' . esc_url(plugins_url('logo.png', __FILE__)) . '" alt="St. Louis Ford" width="120" height="57" style="display:block"></a><a class="btn b" href="' . STLF_TEL . '">Call ' . STLF_PHONE . '</a></div>' . (function_exists('stlf_nav') ? stlf_nav() : '');
 }
 function stlf_ft() {
-    return '<div class="ft">Vehicle listings on St. Louis Ford show inventory at 7466 S. Lindbergh Blvd., St. Louis, MO 63125. Prices exclude tax, title and license. Call ' . STLF_PHONE . '.</div>' . (function_exists('stlf_modal') ? stlf_modal() : '') . '</body></html>';
+    return '<div class="ft">Vehicle listings on St. Louis Ford show inventory at St. Louis, MO. Prices exclude tax, title and license. Call ' . STLF_PHONE . '.</div>' . (function_exists('stlf_modal') ? stlf_modal() : '') . '</body></html>';
 }
 function stlf_photo($v, $i, $hero, $w) {
     if (empty($v['ph'])) return '<div class="' . ($hero ? 'hero' : 'cph') . ' phs">Photos coming soon</div>';
@@ -221,7 +221,7 @@ function stlf_vdp($v) {
     $title = $v['name'] . ' for Sale in St. Louis, MO | St. Louis Ford';
     $desc = $v['name'] . ', ' . $v['ext'] . ($stale ? '' : ', ' . stlf_m($v['price'])) . '. ' . $cond . ' Ford dealer inventory in St. Louis, MO. Call ' . STLF_PHONE . ' or check availability online.';
     $schema = ['@context' => 'https://schema.org', '@type' => 'Vehicle', 'name' => $v['name'], 'vehicleIdentificationNumber' => $v['vin'], 'sku' => $v['stock'], 'brand' => ['@type' => 'Brand', 'name' => $v['make']], 'model' => $v['model'], 'vehicleModelDate' => $v['year'], 'color' => $v['ext'], 'vehicleInteriorColor' => $v['int'], 'vehicleEngine' => ['@type' => 'EngineSpecification', 'name' => $v['en']], 'driveWheelConfiguration' => $v['dt'], 'vehicleTransmission' => $v['tm'], 'fuelType' => $v['fu'], 'itemCondition' => $v['used'] ? 'https://schema.org/UsedCondition' : 'https://schema.org/NewCondition', 'image' => array_map('stlf_img', array_slice($v['ph'], 0, 4))];
-    if (!$stale) $schema['offers'] = ['@type' => 'Offer', 'price' => (string)$v['price'], 'priceCurrency' => 'USD', 'availability' => 'https://schema.org/InStock', 'seller' => ['@type' => 'AutoDealer', 'name' => 'St. Louis Ford', 'telephone' => '+1-314-248-0949', 'address' => ['@type' => 'PostalAddress', 'streetAddress' => '7466 S. Lindbergh Blvd.', 'addressLocality' => 'St. Louis', 'addressRegion' => 'MO', 'postalCode' => '63125']]];
+    if (!$stale) $schema['offers'] = ['@type' => 'Offer', 'price' => (string)$v['price'], 'priceCurrency' => 'USD', 'availability' => 'https://schema.org/InStock', 'seller' => ['@type' => 'AutoDealer', 'name' => 'St. Louis Ford', 'telephone' => '+1-314-248-0949', 'address' => ['@type' => 'PostalAddress', 'addressLocality' => 'St. Louis', 'addressRegion' => 'MO']]];
     if ($v['used']) $schema['mileageFromOdometer'] = ['@type' => 'QuantitativeValue', 'value' => $v['mi'], 'unitCode' => 'SMI'];
     $rows = [['Engine', $v['en']], ['Drivetrain', $v['dt']], ['Transmission', $v['tm']], ['Fuel', $v['fu']], ['Exterior', $v['ext']], ['Interior', $v['int']], ['Stock', $v['stock']], ['VIN', $v['vin']]];
     if ($v['used']) array_unshift($rows, ['Mileage', number_format($v['mi']) . ' miles']);
@@ -251,7 +251,7 @@ function stlf_home($inv) {
     $new = array_values(array_filter($inv, fn($v) => !$v['used'])); $used = count($inv) - count($new);
     usort($new, fn($a, $b) => $a['price'] <=> $b['price']);
     $cards = ''; foreach (array_slice($new, 0, 12) as $v) $cards .= stlf_card($v);
-    $org = ['@context' => 'https://schema.org', '@type' => 'AutoDealer', 'name' => 'St. Louis Ford', 'url' => home_url('/'), 'telephone' => '+1-314-248-0949', 'image' => plugins_url('og-hero.jpg', STLF_MAIN_FILE), 'logo' => plugins_url('logo.png', STLF_MAIN_FILE), 'address' => ['@type' => 'PostalAddress', 'streetAddress' => '7466 S. Lindbergh Blvd.', 'addressLocality' => 'St. Louis', 'addressRegion' => 'MO', 'postalCode' => '63125', 'addressCountry' => 'US']];
+    $org = ['@context' => 'https://schema.org', '@type' => 'AutoDealer', 'name' => 'St. Louis Ford', 'url' => home_url('/'), 'telephone' => '+1-314-248-0949', 'image' => plugins_url('og-hero.jpg', STLF_MAIN_FILE), 'logo' => plugins_url('logo.png', STLF_MAIN_FILE), 'address' => ['@type' => 'PostalAddress', 'addressLocality' => 'St. Louis', 'addressRegion' => 'MO', 'addressCountry' => 'US']];
     return stlf_head('Ford Vehicles for Sale in St. Louis, MO | St. Louis Ford', 'Browse new and used Ford vehicles for sale in St. Louis, MO. Call ' . STLF_PHONE . '.', '<script type="application/ld+json">' . wp_json_encode($org, JSON_UNESCAPED_SLASHES) . '</script>') . stlf_hdr() . stlf_hero($inv) . '<div class="wrap">' . stlf_home_tiles($inv) . '<h2 style="margin:0 0 12px">Lowest priced new Fords</h2><div class="grid">' . $cards . '</div></div>' . stlf_ft();
 }
 
