@@ -2,7 +2,7 @@
 /**
  * Plugin Name: St. Louis Ford Inventory
  * Description: Builds the new and used inventory pages, vehicle pages and schema from a daily inventory file. Hides prices when the file is stale.
- * Version: 0.5.21
+ * Version: 0.5.22
  */
 if (!defined('ABSPATH')) exit;
 
@@ -46,7 +46,28 @@ function stlf_fetch_now() {
         $j = json_decode(wp_remote_retrieve_body($m), true);
         if (!empty($j['generated']) && (int)$j['generated'] > 1700000000) update_option('stlf_crawled_at', (int)$j['generated'], false);
     }
+    stlf_kick_crawl();
     return $res;
+}
+
+// If the crawler file is getting old and a GitHub token is saved, ask GitHub to start a crawl now.
+// GitHub's own timer skips runs, so this makes sure two good refreshes a day happen.
+function stlf_kick_crawl($force = false) {
+    $tok = trim((string)get_option('stlf_gh_token', ''));
+    if ($tok === '') return '';
+    $age = stlf_age_hours();
+    $last = (int)get_option('stlf_kick_at', 0);
+    if (!$force && ($age < 9 || (time() - $last) < 2 * 3600)) return '';
+    $repo = stlf_repo(); if (!$repo) return '';
+    $r = wp_remote_post('https://api.github.com/repos/' . $repo . '/actions/workflows/inventory.yml/dispatches', [
+        'timeout' => 20,
+        'headers' => ['Authorization' => 'Bearer ' . $tok, 'Accept' => 'application/vnd.github+json', 'X-GitHub-Api-Version' => '2022-11-28', 'User-Agent' => 'stlf-inventory', 'Content-Type' => 'application/json'],
+        'body' => '{"ref":"main"}',
+    ]);
+    $code = is_wp_error($r) ? 'error: ' . $r->get_error_message() : wp_remote_retrieve_response_code($r);
+    update_option('stlf_kick_at', time(), false);
+    update_option('stlf_kick_log', gmdate('Y-m-d H:i') . ' UTC, GitHub answered ' . $code . ($code === 204 ? ' (crawl started)' : ''), false);
+    return (string)$code;
 }
 add_filter('cron_schedules', function ($s) { $s['stlf_hourly'] = ['interval' => 3600, 'display' => 'Every hour']; return $s; });
 add_action('init', function () {
@@ -69,6 +90,9 @@ function stlf_admin() {
         update_option('stlf_source_url', esc_url_raw($_POST['source_url'] ?? ''));
         update_option('stlf_home', empty($_POST['home']) ? 0 : 1);
         update_option('stlf_offline', empty($_POST['offline']) ? 0 : 1);
+        if (!empty($_POST['gh_token'])) update_option('stlf_gh_token', sanitize_text_field(wp_unslash($_POST['gh_token'])), false);
+        if (!empty($_POST['gh_clear'])) delete_option('stlf_gh_token');
+        if (!empty($_POST['gh_test'])) { $kc = stlf_kick_crawl(true); $msg = 'Crawl start request sent. GitHub answered ' . ($kc === '' ? 'nothing (no token saved)' : $kc) . '.'; }
         if (isset($_POST['lead_email'])) { update_option('stlf_repo', sanitize_text_field($_POST['repo'] ?? '')); update_option('stlf_autoupdate', empty($_POST['autoupdate']) ? 0 : 1); delete_site_transient('stlf_remote_v'); update_option('stlf_lead_email', sanitize_email($_POST['lead_email'])); update_option('stlf_credit_embed', wp_unslash($_POST['credit_embed'] ?? '')); update_option('stlf_trade_embed', wp_unslash($_POST['trade_embed'] ?? '')); }
         if (!empty($_POST['fetch'])) $msg = stlf_fetch_now();
         if (!empty($_FILES['upload']['tmp_name'])) $msg = stlf_save_json(file_get_contents($_FILES['upload']['tmp_name']));
@@ -84,6 +108,7 @@ function stlf_admin() {
     wp_nonce_field('stlf', 'stlf_nonce');
     echo '<table class="form-table"><tr><th>Inventory file web address</th><td><input class="regular-text" name="source_url" value="' . esc_attr(get_option('stlf_source_url', '')) . '"><p class="description">Fetched every hour; the crawler refreshes the file twice a day or more. A file with under 60 percent of the current vehicle count is rejected and the old one stays.</p></td></tr>';
     echo '<tr><th>Lead email address</th><td><input class="regular-text" name="lead_email" value="' . esc_attr(get_option('stlf_lead_email', '')) . '"><p class="description">Form leads go here as an ADF message. Blank uses the site admin email.</p></td></tr><tr><th>Credit application embed</th><td><textarea name="credit_embed" rows="4" class="large-text code">' . esc_textarea(get_option('stlf_credit_embed', '')) . '</textarea><p class="description">Paste the script or iframe code. Blank shows a simple request form.</p></td></tr><tr><th>Trade tool embed (ClearCar)</th><td><textarea name="trade_embed" rows="4" class="large-text code">' . esc_textarea(get_option('stlf_trade_embed', '')) . '</textarea></td></tr><tr><th>Update source</th><td><input class="regular-text" name="repo" value="' . esc_attr(get_option('stlf_repo', 'jdlebow/stlf-site')) . '" placeholder="owner/repo"><label style="display:block;margin-top:6px"><input type="checkbox" name="autoupdate" value="1" ' . checked(get_option('stlf_autoupdate', 1), 1, false) . '> Install new versions automatically</label><p class="description">GitHub repo that holds version.json and the release zip.</p></td></tr><tr><th>Upload a file now</th><td><input type="file" name="upload"></td></tr>';
+    echo '<tr><th>GitHub token (starts the crawl)</th><td><input class="regular-text" type="password" name="gh_token" autocomplete="new-password" placeholder="' . (get_option('stlf_gh_token', '') ? 'Saved. Paste a new one to replace it.' : 'Paste the token here') . '"><p class="description">Fine grained token for this repo with Actions read and write only. When the inventory file is 9 hours old, the site asks GitHub to start a crawl (at most every 2 hours). ' . esc_html((string)get_option('stlf_kick_log', 'No crawl start requested yet.')) . '</p><label><input type="checkbox" name="gh_test" value="1"> Send a crawl start request when I click Save</label> <label style="margin-left:14px"><input type="checkbox" name="gh_clear" value="1"> Remove the saved token</label></td></tr>';
     echo '<tr><th>Site offline</th><td><label><input type="checkbox" name="offline" value="1" ' . checked(get_option('stlf_offline', 0), 1, false) . '> Show a back soon page (503) to visitors. Logged in admins still see the real site.</label></td></tr>';
     echo '<tr><th>Use plugin home page</th><td><label><input type="checkbox" name="home" value="1" ' . checked(get_option('stlf_home', 1), 1, false) . '> Show the inventory home page at /</label></td></tr></table>';
     echo '<p><button class="button button-primary">Save</button> <button class="button" name="fetch" value="1">Save and fetch now</button></p></form></div>';
