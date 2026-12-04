@@ -2,7 +2,7 @@
 /**
  * Plugin Name: St. Louis Ford Inventory
  * Description: Builds the new and used inventory pages, vehicle pages and schema from a daily inventory file. Hides prices when the file is stale.
- * Version: 0.5.14
+ * Version: 0.5.15
  */
 if (!defined('ABSPATH')) exit;
 
@@ -111,10 +111,10 @@ function stlf_conv($x) {
         'mc' => $x['mc'] ?? '', 'mh' => $x['mh'] ?? '', 'ty' => $x['ty'] ?? '', 'ph' => $x['ph'] ?? [],
     ];
 }
+function stlf_clean($s) { return html_entity_decode(html_entity_decode((string)$s, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8'); }
 function stlf_slug($v) {
-    $s = strtolower($v['year'] . '-' . $v['make'] . '-' . $v['model'] . '-' . ($v['trim'] ?? ''));
-    $s = str_replace([' ', "'", '®', '/', '.'], ['-', '', '', '-', ''], $s);
-    $s = preg_replace('/-+/', '-', $s);
+    $s = strtolower(stlf_clean($v['year'] . ' ' . $v['make'] . ' ' . $v['model'] . ' ' . ($v['trim'] ?? '')));
+    $s = preg_replace('/[^a-z0-9]+/', '-', $s);
     return trim($s, '-') . '-' . strtolower($v['vin']);
 }
 function stlf_img($id, $w = 1200) { return 'https://media-cdn-a5-jazel-tango.jazel-qa.com/media/' . $id . '?scale=' . $w . '%2F-1%2F80'; }
@@ -129,7 +129,7 @@ function stlf_css() { return <<<'CSS'
 .wrap{padding:24px max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px))}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:20px}.card{background:#14161b;border:1px solid #2a2e37;border-radius:16px;overflow:hidden;display:flex;flex-direction:column}.card img{width:100%;height:210px;object-fit:cover;background:#1c1f26}
 .cb{padding:16px;display:flex;flex-direction:column;gap:8px}.tag{display:inline-block;color:#0b0c0f;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px}
 .row{display:flex;justify-content:space-between;gap:10px}.g{color:#b6ff3c;font-weight:700}.mut{color:#9aa1ad;font-size:14px}.price{font-family:'Oswald',sans-serif;font-weight:700;font-size:32px}
-.cols{display:flex;gap:32px;flex-wrap:wrap;align-items:flex-start}.main{flex:1 1 620px;min-width:0}.side{flex:0 0 360px;max-width:100%;display:flex;flex-direction:column;gap:16px}
+.cols{display:flex;gap:32px;flex-wrap:wrap;align-items:flex-start}.main{flex:1 1 620px;min-width:0}.side{flex:0 0 380px;max-width:100%;display:flex;flex-direction:column;gap:16px;position:sticky;top:16px}@media(max-width:900px){.side{position:static;flex:1 1 100%}}
 .main img.hero{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:16px;background:#1c1f26}.th{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:8px}.th img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px}
 .phs{background:#1c1f26;color:#9aa1ad;display:flex;align-items:center;justify-content:center;text-align:center;font-size:13px;padding:10px;border-radius:8px}.cph{height:210px;border-radius:0}.hero.phs{aspect-ratio:4/3;border-radius:16px;font-size:15px}.th .phs{aspect-ratio:4/3}
 table{width:100%;border-collapse:collapse}td{padding:12px 14px;border-bottom:1px solid #2a2e37}td:first-child{color:#9aa1ad;width:40%}
@@ -187,6 +187,7 @@ function stlf_card($v) {
     return '<a class="card" href="/' . stlf_slug($v) . '/">' . stlf_photo($v, 0, false, 640) . '<div class="cb">' . $t . '<div class="d" style="font-weight:700;font-size:20px;line-height:1.15">' . stlf_e($v['name']) . '</div><div class="mut">' . stlf_e($v['ext']) . $mi . '</div>' . $st . '<div class="row" style="align-items:baseline"><b>Sale Price</b><span class="price">' . stlf_e(stlf_price($v)) . '</span></div></div></a>';
 }
 function stlf_vdp($v) {
+    foreach (['name','model','make','trim','en','ext','int','tm','dt','ty'] as $k) if (isset($v[$k])) $v[$k] = stlf_clean($v[$k]);
     $stale = stlf_is_stale();
     $cond = $v['used'] ? 'Used' : 'New'; $p = $v['p'];
     $disc = $p["Dave's Discount"] ?? 0;
@@ -217,9 +218,9 @@ function stlf_vdp($v) {
     $tb = ''; foreach ($rows as $r) $tb .= '<tr><td>' . stlf_e($r[0]) . '</td><td><b>' . stlf_e($r[1]) . '</b></td></tr>';
     $th = ''; foreach (array_slice($v['ph'], 1, 5) as $k => $id) $th .= '<img src="' . esc_url(stlf_img($id, 320)) . '" alt="' . esc_attr($v['name'] . ' photo ' . ($k + 2)) . '" loading="lazy" referrerpolicy="no-referrer">';
     $ans = $stale ? 'Call ' . STLF_PHONE . ' for today\'s price.' : ($v['used'] ? 'The Sale Price is ' . stlf_m($v['price']) . ', which includes a ' . stlf_m($p['Admin. Fee']) . ' admin fee.' : 'MSRP ' . stlf_m($p['MSRP']) . ($disc ? ', less a Discount of ' . stlf_m($disc) : '') . ', plus a ' . stlf_m($p['Admin. Fee']) . ' admin fee, for a Sale Price of ' . stlf_m($v['price']) . '.');
-    $faq = '<h3>Is this ' . stlf_e($v['model']) . ' available now?</h3><p>It is listed at the Ford dealer in St. Louis. Call ' . STLF_PHONE . ' or send a message to confirm it is still available.</p><h3>What is the price?</h3><p>' . stlf_e($ans) . '</p><h3>Can I value my trade?</h3><p>Yes. A trade value tool is coming to this page.</p>';
+    $faq = '<h3>Is this ' . stlf_e($v['model']) . ' available now?</h3><p>It is listed at the Ford dealer in St. Louis. Call ' . STLF_PHONE . ' or send a message to confirm it is still available.</p><h3>What is the price?</h3><p>' . stlf_e($ans) . '</p><h3>Can I value my trade?</h3><p>Yes. <a href="/value-your-trade/" style="color:#c8ff2e;font-weight:700;text-decoration:underline">Get your trade value here</a> and we will follow up with a real offer.</p>';
     $deep = 'https://www.davesinclairford.com/vehicle/' . rawurlencode($v['vin']) . '/';
-    $body = stlf_hdr() . '<div class="wrap"><div class="mut">Home / ' . $cond . ' Ford Vehicles / ' . stlf_e($v['model']) . '</div><div class="cols" style="margin-top:12px"><div class="main"><h1 style="font-size:38px;line-height:1.05;margin:0 0 14px">' . stlf_e($v['name']) . '</h1>' . stlf_photo($v, 0, true, 1200) . '<div class="th">' . $th . '</div><div class="box">' . $box . '<a class="btn y" href="' . STLF_TEL . '">Call ' . STLF_PHONE . '</a><a class="btn b" href="/get-approved/">Get Pre-Approved</a></div><button type="button" class="btn k" data-lead="' . esc_attr($v['name'] . ' ' . $v['vin']) . '" style="border:0;cursor:pointer;font:inherit;font-weight:700;width:100%">Check availability</button><h2>Key specs</h2><table>' . $tb . '</table><h2>About this ' . stlf_e($v['make'] . ' ' . $v['model']) . '</h2><p style="font-size:17px;line-height:1.6;color:#b4bac6">' . stlf_e($ov) . '</p><p><a href="' . esc_url($deep) . '" rel="noopener" style="color:#c8ff2e;font-weight:700;text-decoration:underline">See full equipment and current offers for this vehicle</a></p><h2>Questions</h2>' . $faq . '</div><div class="side"><div class="box"><div class="d" style="font-weight:700;font-size:22px">Check availability</div><p class="mut">Lead form goes here once the CRM email is set.</p><a class="btn y" href="' . STLF_TEL . '">Call ' . STLF_PHONE . '</a></div></div></div></div>' . stlf_ft();
+    $body = stlf_hdr() . '<div class="wrap"><div class="mut">Home / ' . $cond . ' Ford Vehicles / ' . stlf_e($v['model']) . '</div><div class="cols" style="margin-top:12px"><div class="main"><h1 style="font-size:38px;line-height:1.05;margin:0 0 14px">' . stlf_e($v['name']) . '</h1>' . stlf_photo($v, 0, true, 1200) . '<div class="th">' . $th . '</div><h2>About this ' . stlf_e($v['make'] . ' ' . $v['model']) . '</h2><p style="font-size:17px;line-height:1.6;color:#b4bac6">' . stlf_e($ov) . '</p><p><a href="' . esc_url($deep) . '" rel="noopener" style="color:#c8ff2e;font-weight:700;text-decoration:underline">See full equipment and current offers for this vehicle</a></p><h2>Questions</h2>' . $faq . '</div><div class="side"><div class="box">' . $box . '<a class="btn y" href="' . STLF_TEL . '">Call ' . STLF_PHONE . '</a><a class="btn b" href="/get-approved/">Get Pre-Approved</a></div><div class="d" style="font-weight:700;font-size:22px">Check availability</div>' . stlf_lead_form('VDP', '<input type="hidden" name="cond" value="' . strtolower($cond) . '"><input type="hidden" name="vehicle" value="' . esc_attr($v['name'] . ' | VIN ' . $v['vin'] . ' | Stock ' . $v['stock']) . '">', 'Check availability') . '<div class="box"><table>' . $tb . '</table></div></div></div></div>' . stlf_ft();
     $ogi = !empty($v['ph']) ? '<meta property="og:image" content="' . esc_url(stlf_img($v['ph'][0], 1200)) . '"><meta name="twitter:image" content="' . esc_url(stlf_img($v['ph'][0], 1200)) . '">' : '';
     return stlf_head($title, $desc, '<script type="application/ld+json">' . wp_json_encode($schema, JSON_UNESCAPED_SLASHES) . '</script><link rel="canonical" href="' . esc_url(home_url('/' . stlf_slug($v) . '/')) . '">' . $ogi) . $body;
 }

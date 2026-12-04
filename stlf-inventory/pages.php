@@ -102,8 +102,8 @@ add_action('template_redirect', function () {
         set_transient($rk, $cnt + 1, 600);
         $f = function ($k) { return sanitize_text_field(wp_unslash($_POST[$k] ?? '')); };
         $to = get_option('stlf_lead_email', '') ?: get_option('admin_email');
-        $src = $f('source'); $vehicle = $f('vehicle');
-        $adf = '<?xml version="1.0"?><?adf version="1.0"?><adf><prospect><requestdate>' . gmdate('c') . '</requestdate>' . ($vehicle ? '<vehicle interest="buy" status="used"><comments>' . esc_html($vehicle) . '</comments></vehicle>' : '') . '<customer><contact><name part="first">' . esc_html($f('first')) . '</name><name part="last">' . esc_html($f('last')) . '</name><email>' . esc_html($f('email')) . '</email><phone>' . esc_html($f('phone')) . '</phone></contact><comments>' . esc_html(trim($src . ' | ' . $f('msg') . ' | ' . $f('trade') . ' ' . $f('miles'))) . '</comments></customer><vendor><vendorname>St. Louis Ford</vendorname></vendor><provider><name>stlouisford.com</name></provider></prospect></adf>';
+        $src = $f('source'); $vehicle = $f('vehicle'); $cond = strtolower($f('cond')) === 'new' ? 'new' : 'used';
+        $adf = '<?xml version="1.0"?><?adf version="1.0"?><adf><prospect><requestdate>' . gmdate('c') . '</requestdate>' . ($vehicle ? '<vehicle interest="buy" status="' . $cond . '"><comments>' . esc_html($vehicle) . '</comments></vehicle>' : '') . '<customer><contact><name part="first">' . esc_html($f('first')) . '</name><name part="last">' . esc_html($f('last')) . '</name><email>' . esc_html($f('email')) . '</email><phone>' . esc_html($f('phone')) . '</phone></contact><comments>' . esc_html(trim($src . ' | ' . $f('msg') . ' | ' . $f('trade') . ' ' . $f('miles'))) . '</comments></customer><vendor><vendorname>St. Louis Ford</vendorname></vendor><provider><name>stlouisford.com</name></provider></prospect></adf>';
         wp_mail($to, 'Web lead: ' . $src . ' ' . $f('first') . ' ' . $f('last'), $adf, ['Content-Type: text/plain; charset=UTF-8']);
         if ($ajax) { header('Content-Type: application/json'); echo '{"ok":true}'; exit; }
         header('Content-Type: text/html; charset=utf-8');
