@@ -1,7 +1,7 @@
 name: Inventory sync
 on:
   schedule:
-    - cron: '17 5,11,17,23 * * *'   # every 6 hours; GitHub delays scheduled runs, so four triggers guarantee at least two good refreshes a day
+    - cron: '17 */3 * * *'   # every 3 hours; GitHub delays or skips scheduled runs, so many triggers keep at least two good refreshes a day
   workflow_dispatch:
     inputs:
       probe:
