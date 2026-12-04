@@ -2,7 +2,7 @@
 /**
  * Plugin Name: St. Louis Ford Inventory
  * Description: Builds the new and used inventory pages, vehicle pages and schema from a daily inventory file. Hides prices when the file is stale.
- * Version: 0.5.15
+ * Version: 0.5.16
  */
 if (!defined('ABSPATH')) exit;
 
@@ -68,6 +68,7 @@ function stlf_admin() {
     if (!empty($_POST['stlf_nonce']) && wp_verify_nonce($_POST['stlf_nonce'], 'stlf')) {
         update_option('stlf_source_url', esc_url_raw($_POST['source_url'] ?? ''));
         update_option('stlf_home', empty($_POST['home']) ? 0 : 1);
+        update_option('stlf_offline', empty($_POST['offline']) ? 0 : 1);
         if (isset($_POST['lead_email'])) { update_option('stlf_repo', sanitize_text_field($_POST['repo'] ?? '')); update_option('stlf_autoupdate', empty($_POST['autoupdate']) ? 0 : 1); delete_site_transient('stlf_remote_v'); update_option('stlf_lead_email', sanitize_email($_POST['lead_email'])); update_option('stlf_credit_embed', wp_unslash($_POST['credit_embed'] ?? '')); update_option('stlf_trade_embed', wp_unslash($_POST['trade_embed'] ?? '')); }
         if (!empty($_POST['fetch'])) $msg = stlf_fetch_now();
         if (!empty($_FILES['upload']['tmp_name'])) $msg = stlf_save_json(file_get_contents($_FILES['upload']['tmp_name']));
@@ -83,6 +84,7 @@ function stlf_admin() {
     wp_nonce_field('stlf', 'stlf_nonce');
     echo '<table class="form-table"><tr><th>Inventory file web address</th><td><input class="regular-text" name="source_url" value="' . esc_attr(get_option('stlf_source_url', '')) . '"><p class="description">Fetched every hour; the crawler refreshes the file twice a day or more. A file with under 60 percent of the current vehicle count is rejected and the old one stays.</p></td></tr>';
     echo '<tr><th>Lead email address</th><td><input class="regular-text" name="lead_email" value="' . esc_attr(get_option('stlf_lead_email', '')) . '"><p class="description">Form leads go here as an ADF message. Blank uses the site admin email.</p></td></tr><tr><th>Credit application embed</th><td><textarea name="credit_embed" rows="4" class="large-text code">' . esc_textarea(get_option('stlf_credit_embed', '')) . '</textarea><p class="description">Paste the script or iframe code. Blank shows a simple request form.</p></td></tr><tr><th>Trade tool embed (ClearCar)</th><td><textarea name="trade_embed" rows="4" class="large-text code">' . esc_textarea(get_option('stlf_trade_embed', '')) . '</textarea></td></tr><tr><th>Update source</th><td><input class="regular-text" name="repo" value="' . esc_attr(get_option('stlf_repo', 'jdlebow/stlf-site')) . '" placeholder="owner/repo"><label style="display:block;margin-top:6px"><input type="checkbox" name="autoupdate" value="1" ' . checked(get_option('stlf_autoupdate', 1), 1, false) . '> Install new versions automatically</label><p class="description">GitHub repo that holds version.json and the release zip.</p></td></tr><tr><th>Upload a file now</th><td><input type="file" name="upload"></td></tr>';
+    echo '<tr><th>Site offline</th><td><label><input type="checkbox" name="offline" value="1" ' . checked(get_option('stlf_offline', 1), 1, false) . '> Show a back soon page (503) to visitors. Logged in admins still see the real site.</label></td></tr>';
     echo '<tr><th>Use plugin home page</th><td><label><input type="checkbox" name="home" value="1" ' . checked(get_option('stlf_home', 1), 1, false) . '> Show the inventory home page at /</label></td></tr></table>';
     echo '<p><button class="button button-primary">Save</button> <button class="button" name="fetch" value="1">Save and fetch now</button></p></form></div>';
 }
@@ -112,6 +114,15 @@ function stlf_conv($x) {
     ];
 }
 function stlf_clean($s) { return html_entity_decode(html_entity_decode((string)$s, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8'); }
+add_action('template_redirect', function () {
+    if (!get_option('stlf_offline', 1)) return;
+    if (is_user_logged_in() && current_user_can('manage_options')) return;
+    $u = $_SERVER['REQUEST_URI'] ?? '';
+    if (strpos($u, 'wp-login') !== false || strpos($u, 'wp-admin') !== false || strpos($u, 'robots.txt') !== false) return;
+    status_header(503); header('Retry-After: 3600'); header('Content-Type: text/html; charset=utf-8'); header('X-Robots-Tag: noindex'); nocache_headers();
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Back soon | St. Louis Ford</title></head><body style="margin:0;background:#0b0c0f;color:#f4f5f7;font-family:system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center;padding:24px"><div><h1 style="font-size:36px;margin:0 0 12px">We are making updates</h1><p style="font-size:18px;color:#b4bac6;margin:0 0 20px">St. Louis Ford will be back soon. Need a vehicle or a price today? Call us.</p><a href="' . esc_attr(STLF_TEL) . '" style="display:inline-block;background:#c8ff2e;color:#0b0c0f;font-weight:700;padding:14px 24px;border-radius:10px;text-decoration:none">Call ' . esc_html(STLF_PHONE) . '</a></div></body></html>';
+    exit;
+}, 0);
 function stlf_slug($v) {
     $s = strtolower(stlf_clean($v['year'] . ' ' . $v['make'] . ' ' . $v['model'] . ' ' . ($v['trim'] ?? '')));
     $s = preg_replace('/[^a-z0-9]+/', '-', $s);
