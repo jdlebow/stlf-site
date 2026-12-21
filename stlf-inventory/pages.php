@@ -8,8 +8,41 @@ function stlf_nav() {
     $o = ''; foreach ($l as $h => $t) $o .= '<a href="' . $h . '" style="padding:6px 10px;font-weight:700;font-size:15px">' . $t . '</a>';
     return '<div style="background:#0b0c0f;border-bottom:1px solid #2a2e37;display:flex;flex-wrap:wrap;gap:4px;padding:6px 12px">' . $o . '</div>';
 }
+function stlf_lead_reject($reason, $name = '') {
+    $log = get_option('stlf_lead_rejects', []); if (!is_array($log)) $log = [];
+    array_unshift($log, gmdate('Y-m-d H:i') . ' UTC | ' . $reason . ' | ' . mb_substr(trim($name), 0, 30) . ' | ' . substr(md5($_SERVER['REMOTE_ADDR'] ?? ''), 0, 6));
+    update_option('stlf_lead_rejects', array_slice($log, 0, 100), false);
+    update_option('stlf_lead_reject_count', (int)get_option('stlf_lead_reject_count', 0) + 1, false);
+}
+function stlf_lead_check($f) {
+    $now = time();
+    $t = isset($_POST['t']) ? (int)floor(((float)$_POST['t']) / 1000) : 0;
+    if ($t <= 0) return 'no timer';
+    if ($now - $t < 3) return 'sent too fast';
+    if ($t > $now + 120) return 'bad timer';
+    $host = preg_replace('/^www\./', '', strtolower((string)parse_url(home_url('/'), PHP_URL_HOST)));
+    $org = $_SERVER['HTTP_ORIGIN'] ?? ($_SERVER['HTTP_REFERER'] ?? '');
+    if ($org === '') return 'no origin';
+    $oh = preg_replace('/^www\./', '', strtolower((string)parse_url($org, PHP_URL_HOST)));
+    if ($oh !== $host) return 'other origin';
+    $digits = preg_replace('/\D/', '', $f('phone'));
+    if (strlen($digits) === 11 && $digits[0] === '1') $digits = substr($digits, 1);
+    if (strlen($digits) !== 10 || preg_match('/^(\d)\1{9}$/', $digits) || $digits[0] === '0' || $digits[0] === '1') return 'bad phone';
+    if (!is_email($f('email'))) return 'bad email';
+    foreach (['first', 'last', 'msg', 'trade', 'miles', 'vehicle'] as $k) {
+        $v = $f($k);
+        if (preg_match('~(https?:|www\.|\.com/|\[url|<a )~i', $v)) return 'link in ' . $k;
+        if (in_array($k, ['first', 'last'], true) && (mb_strlen($v) > 40 || preg_match('/\d{3,}/', $v))) return 'bad name';
+    }
+    $dk = 'stlf_dup_' . md5($digits . strtolower($f('email')));
+    if (get_transient($dk)) return 'duplicate';
+    $hk = 'stlf_hr_' . gmdate('YmdH'); $hc = (int)get_transient($hk);
+    if ($hc >= 20) return 'hourly cap';
+    set_transient($dk, 1, DAY_IN_SECONDS); set_transient($hk, $hc + 1, 2 * HOUR_IN_SECONDS);
+    return '';
+}
 function stlf_lead_form($source, $extra_fields = '', $btn = 'Send') {
-    return '<form class="box" method="post" action="/stlf-lead/"><input type="hidden" name="source" value="' . esc_attr($source) . '"><div style="position:absolute;left:-9999px"><label>Leave blank<input name="website" tabindex="-1" autocomplete="off"></label></div>'
+    return '<form class="box" method="post" action="/stlf-lead/"><input type="hidden" name="source" value="' . esc_attr($source) . '"><div style="position:absolute;left:-9999px"><label>Leave blank<input name="website" tabindex="-1" autocomplete="off"></label></div><input type="hidden" name="t" value=""><script>document.currentScript.previousElementSibling.value=Date.now()</script>'
         . '<label>First name<input name="first" required autocomplete="given-name"></label><label>Last name<input name="last" required autocomplete="family-name"></label><label>Phone<input name="phone" type="tel" required autocomplete="tel"></label><label>Email<input name="email" type="email" required autocomplete="email"></label>'
         . $extra_fields . '<label>Message (optional)<input name="msg"></label><button class="btn y" style="border:0;cursor:pointer;font:inherit;font-weight:700">' . esc_html($btn) . '</button><span class="mut">By sending this you agree to be contacted about your request. We do not sell your information.</span></form>';
 }
@@ -101,6 +134,8 @@ add_action('template_redirect', function () {
         if (!empty($_POST['website']) || $cnt >= 5) { if ($ajax) { status_header(200); header('Content-Type: application/json'); echo '{"ok":true}'; exit; } wp_safe_redirect(home_url('/')); exit; }
         set_transient($rk, $cnt + 1, 600);
         $f = function ($k) { return sanitize_text_field(wp_unslash($_POST[$k] ?? '')); };
+        $why = stlf_lead_check($f);
+        if ($why !== '') { stlf_lead_reject($why, $f('first') . ' ' . $f('last')); if ($ajax) { status_header(200); header('Content-Type: application/json'); echo '{"ok":true}'; exit; } wp_safe_redirect(home_url('/')); exit; }
         $to = get_option('stlf_lead_email', '') ?: get_option('admin_email');
         $src = $f('source'); $vehicle = $f('vehicle'); $cond = strtolower($f('cond')) === 'new' ? 'new' : 'used';
         $adf = '<?xml version="1.0"?><?adf version="1.0"?><adf><prospect><requestdate>' . gmdate('c') . '</requestdate>' . ($vehicle ? '<vehicle interest="buy" status="' . $cond . '"><comments>' . esc_html($vehicle) . '</comments></vehicle>' : '') . '<customer><contact><name part="first">' . esc_html($f('first')) . '</name><name part="last">' . esc_html($f('last')) . '</name><email>' . esc_html($f('email')) . '</email><phone>' . esc_html($f('phone')) . '</phone></contact><comments>' . esc_html(trim($src . ' | ' . $f('msg') . ' | ' . $f('trade') . ' ' . $f('miles'))) . '</comments></customer><vendor><vendorname>St. Louis Ford</vendorname></vendor><provider><name>stlouisford.com</name></provider></prospect></adf>';
